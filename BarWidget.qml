@@ -27,6 +27,11 @@ BarWidget {
   property string fileText: ""
   readonly property int openTasks: Tasks.openCount(tasks)
   property int cursor: -1
+  // Where a selection of several tasks began; it runs from here to the
+  // cursor. -1 when there is none, which any other move or change brings back.
+  property int anchor: -1
+  property bool extending: false
+  onCursorChanged: if (!extending) anchor = -1
   // The task the form is changing, or 0 when it adds a new one.
   property int editingId: 0
 
@@ -87,6 +92,17 @@ BarWidget {
       body.replace(/^-/, "\u2060-"), "--exec", "omarchy-shell", "dragowan.tasks", "open"])
   }
 
+  function isSelected(index) {
+    return anchor !== -1 && index >= Math.min(anchor, cursor) && index <= Math.max(anchor, cursor)
+  }
+
+  // The selected tasks as lines of text, or the one under the cursor.
+  function copyTasks() {
+    var text = tasks.filter(function(task, i) { return i === cursor || isSelected(i) })
+      .map(function(task) { return task.text }).join("\n")
+    if (text !== "") Quickshell.execDetached(["wl-copy", "--", text])
+  }
+
   function remind() {
     var due = Tasks.due(tasks, Date.now())
     if (due.length === 0 || !commit(Tasks.markReminded(tasks, due))) return
@@ -112,7 +128,10 @@ BarWidget {
     onWantedChanged: arm()
     onTriggered: { root.remind(); arm() }
   }
-  onTasksChanged: reminderTimer.arm()
+  onTasksChanged: {
+    anchor = -1
+    reminderTimer.arm()
+  }
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -247,7 +266,18 @@ BarWidget {
         if (!edited) list.positionViewAtBeginning()
       }
 
-      function formKey(event, previous, next) {
+      // Ctrl+Shift+Up/Down selects to the start or end of a field. Left and
+      // Right select by word without any help.
+      function selectKey(event, field) {
+        var both = Qt.ControlModifier | Qt.ShiftModifier
+        if ((event.modifiers & both) !== both || (event.key !== Qt.Key_Up && event.key !== Qt.Key_Down)) return false
+        field.moveCursorSelection(event.key === Qt.Key_Up ? 0 : field.text.length)
+        event.accepted = true
+        return true
+      }
+
+      function formKey(event, field, previous, next) {
+        if (selectKey(event, field)) return
         if (event.key === Qt.Key_Escape) {
           if (root.editingId) { resetForm(); focusInput() } else root.close()
         } else if (event.key === Qt.Key_Tab) {
@@ -267,7 +297,16 @@ BarWidget {
         input.forceActiveFocus()
       }
 
+      function extendSelection(step) {
+        root.extending = true
+        if (root.anchor === -1) root.anchor = root.cursor
+        root.cursor = Math.max(0, Math.min(root.cursor + step, root.tasks.length - 1))
+        root.extending = false
+        list.positionViewAtIndex(root.cursor, ListView.Contain)
+      }
+
       function moveCursor(step) {
+        root.anchor = -1
         var next = root.cursor + step
         if (next < 0) { focusInput(); return }
         root.cursor = Math.min(next, root.tasks.length - 1)
@@ -275,6 +314,9 @@ BarWidget {
       }
 
       onMoveRequested: function(dx, dy) { if (dy !== 0) moveCursor(dy) }
+      // Ctrl+Up/Down arrives here; with Shift it selects tasks.
+      reorderable: true
+      onReorderRequested: function(dy) { shiftHeld ? extendSelection(dy) : moveCursor(dy) }
       onActivateRequested: {
         var task = root.tasks[root.cursor]
         if (task) root.commit(Tasks.toggle(root.tasks, task.id))
@@ -288,8 +330,10 @@ BarWidget {
       onTabRequested: function(direction) {
         if (root.bar && typeof root.bar.switchPanelFrom === "function") root.bar.switchPanelFrom(root, direction)
       }
-      onTextKey: function(text) {
-        if (text === "a" || text === "n") focusInput()
+      onTextKey: function(text, modifiers) {
+        if (modifiers & Qt.ControlModifier) {
+          if (text === "\u0003") root.copyTasks()
+        } else if (text === "a" || text === "n") focusInput()
         else if (text === "e" && root.tasks[root.cursor]) editTask(root.tasks[root.cursor])
       }
 
@@ -332,7 +376,7 @@ BarWidget {
           maximumLength: Tasks.maxLength
           onAccepted: keys.submit()
           onActiveFocusChanged: if (activeFocus) root.cursor = -1
-          Keys.onPressed: function(event) { keys.formKey(event, timeInput, dateInput) }
+          Keys.onPressed: function(event) { keys.formKey(event, input, timeInput, dateInput) }
         }
 
         Row {
@@ -354,10 +398,10 @@ BarWidget {
             onAccepted: keys.submit()
             onActiveFocusChanged: if (activeFocus) root.cursor = -1
             Keys.onPressed: function(event) {
-              if (event.key === Qt.Key_Down) {
+              if (event.key === Qt.Key_Down && !(event.modifiers & Qt.ShiftModifier)) {
                 keys.openCalendar()
                 event.accepted = true
-              } else keys.formKey(event, input, timeInput)
+              } else keys.formKey(event, dateInput, input, timeInput)
             }
 
             PanelActionButton {
@@ -390,7 +434,7 @@ BarWidget {
               if (activeFocus) root.cursor = -1
               else if (text === "24") keys.rollMidnight()
             }
-            Keys.onPressed: function(event) { keys.formKey(event, dateInput, input) }
+            Keys.onPressed: function(event) { keys.formKey(event, timeInput, dateInput, input) }
           }
         }
 
@@ -449,6 +493,7 @@ BarWidget {
             height: Math.max(details.implicitHeight, remove.implicitHeight) + Style.space(8)
             foreground: keys.foreground
             hasCursor: root.cursor === index
+            current: root.isSelected(index)
 
             function takeCursor() {
               if (root.cursor === index) return
