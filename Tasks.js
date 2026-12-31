@@ -10,9 +10,12 @@ function clean(text) {
   return String(text).replace(/\s+/g, " ").trim().slice(0, maxLength)
 }
 
-function sorted(tasks) {
+function clearDone(tasks) {
   return tasks.filter(function(t) { return !t.done })
-    .concat(tasks.filter(function(t) { return t.done }))
+}
+
+function sorted(tasks) {
+  return clearDone(tasks).concat(tasks.filter(function(t) { return t.done }))
 }
 
 // The tasks in a file's contents, or null when it isn't a task list.
@@ -21,14 +24,16 @@ function parse(contents) {
   var data
   try { data = JSON.parse(contents) } catch (e) { return null }
   if (!Array.isArray(data)) return null
-  var tasks = []
+  var tasks = [], used = {}, lastId = 0
   for (var i = 0; i < data.length && tasks.length < maxTasks; i++) {
     var item = data[i]
     if (!item || typeof item.text !== "string") continue
     var text = clean(item.text)
     if (text === "") continue
     var id = item.id
-    if (!(Number.isInteger(id) && id > 0 && id < 1e9) || tasks.some(function(t) { return t.id === id })) id = 0
+    if (!(Number.isInteger(id) && id > 0 && id < 1e9) || used[id]) id = 0
+    used[id] = true
+    lastId = Math.max(lastId, id)
     tasks.push({
       id: id, text: text, done: item.done === true,
       start: startMs(item.start) === null ? "" : item.start,
@@ -36,7 +41,7 @@ function parse(contents) {
     })
   }
   // Tasks written by hand have no id yet.
-  tasks.forEach(function(t) { if (!t.id) t.id = nextId(tasks) })
+  tasks.forEach(function(t) { if (!t.id) t.id = ++lastId })
   return sorted(tasks)
 }
 
@@ -51,7 +56,7 @@ function nextId(tasks) {
 }
 
 function openCount(tasks) {
-  return tasks.filter(function(t) { return !t.done }).length
+  return clearDone(tasks).length
 }
 
 // Null when there is nothing to add or no room for it.
@@ -83,6 +88,8 @@ function edit(tasks, id, text, start) {
 
 // ---- Start times
 
+var weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+
 function pad(n) { return (n < 10 ? "0" : "") + n }
 
 function dateKey(date) {
@@ -106,9 +113,8 @@ function parseDate(text, now) {
   else if (value === "tomorrow") days = 1
   else if (/^\+\d{1,3}$/.test(value)) days = Number(value)
   else if (value.length >= 3) {
-    var names = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
-    for (var i = 0; i < 7; i++)
-      if (names[i].indexOf(value) === 0) days = (i - now.getDay() + 7) % 7 || 7
+    var day = weekdays.findIndex(function(name) { return name.indexOf(value) === 0 })
+    if (day !== -1) days = (day - now.getDay() + 7) % 7 || 7
   }
   if (days < 0) return null
   return dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 12))
@@ -142,8 +148,9 @@ function resolve(dateText, timeText, now) {
     time = "00:00"
   }
   var start = date + "T" + time
-  if (startMs(start) === null) return { start: "", error: "badTime" }
-  if (startMs(start) <= now.getTime()) {
+  var ms = startMs(start)
+  if (ms === null) return { start: "", error: "badTime" }
+  if (ms <= now.getTime()) {
     if (!noDate) return { start: start, error: "past" }
     start = parseDate("tomorrow", now) + "T" + time
   }
@@ -174,10 +181,6 @@ function nextCheck(tasks, now) {
 
 function remove(tasks, id) {
   return tasks.filter(function(t) { return t.id !== id })
-}
-
-function clearDone(tasks) {
-  return tasks.filter(function(t) { return !t.done })
 }
 
 // ---- Calendar
@@ -214,7 +217,7 @@ function monthGrid(key, firstDayOfWeek) {
 
 // ---- What the date and time fields accept while typing
 
-var dateWords = ["today", "tomorrow", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+var dateWords = ["today", "tomorrow"].concat(weekdays)
 
 // Whether the text is, or could still become, something parseDate reads.
 function allowsDate(text) {

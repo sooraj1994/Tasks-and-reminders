@@ -23,6 +23,8 @@ BarWidget {
   property string errorKey: ""
 
   property var tasks: []
+  // The file's contents that `tasks` stands for.
+  property string fileText: ""
   readonly property int openTasks: Tasks.openCount(tasks)
   property int cursor: -1
   // The task the form is changing, or 0 when it adds a new one.
@@ -56,23 +58,26 @@ BarWidget {
     if (!loaded || !next) return false
     tasks = next
     cursor = Math.min(cursor, next.length - 1)
-    file.setText(Tasks.serialize(next))
+    fileText = Tasks.serialize(next)
+    file.setText(fileText)
     return true
   }
 
   function load(contents) {
-    var parsed = Tasks.parse(contents)
+    // Our own save comes back through the watcher; leave the list alone then.
+    var parsed = contents === fileText ? tasks : Tasks.parse(contents)
     loaded = parsed !== null
     errorKey = loaded ? "" : "loadError"
-    // Our own save comes back through the watcher; leave the list alone then.
-    if (loaded && Tasks.serialize(parsed) !== Tasks.serialize(tasks)) {
-      tasks = parsed
-      cursor = Math.min(cursor, parsed.length - 1)
-    }
+    if (!loaded || parsed === tasks) return
+    fileText = contents
+    tasks = parsed
+    cursor = Math.min(cursor, parsed.length - 1)
   }
 
+  readonly property var dateLocale: Qt.locale(Commons.I18n.formatLocale)
+
   function formatStart(start) {
-    return new Date(Tasks.startMs(start)).toLocaleString(Qt.locale(Commons.I18n.formatLocale), "ddd d MMM yyyy, HH:mm")
+    return new Date(Tasks.startMs(start)).toLocaleString(dateLocale, "ddd d MMM yyyy, HH:mm")
   }
 
   function notify(title, body) {
@@ -173,7 +178,7 @@ BarWidget {
 
       anchors.fill: parent
       implicitHeight: column.implicitHeight
-      blocked: input.activeFocus || dateInput.activeFocus || timeInput.activeFocus || calendar.activeFocus
+      blocked: input.activeFocus || dateInput.activeFocus || timeInput.activeFocus || (calendar.item !== null && calendar.item.activeFocus)
 
       // The calendar takes the list's place while a date is being picked.
       property bool calendarOpen: false
@@ -198,8 +203,9 @@ BarWidget {
       }
 
       function openCalendar() {
+        calendar.active = true
         calendarOpen = true
-        calendar.show(Tasks.parseDate(dateInput.text, new Date()) || "")
+        calendar.item.show(Tasks.parseDate(dateInput.text, new Date()) || "")
       }
 
       function closeCalendar(next) {
@@ -296,14 +302,11 @@ BarWidget {
           width: parent.width
           height: Math.max(title.implicitHeight, clearButton.implicitHeight)
 
-          Text {
+          PlainText {
             id: title
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
             text: strings.t("title")
-            color: keys.foreground
-            font.family: Style.font.family
             font.pixelSize: Style.font.subtitle
             font.bold: true
           }
@@ -385,47 +388,46 @@ BarWidget {
             onAccepted: keys.submit()
             onActiveFocusChanged: {
               if (activeFocus) root.cursor = -1
-              else if (/^24$/.test(text)) keys.rollMidnight()
+              else if (text === "24") keys.rollMidnight()
             }
             Keys.onPressed: function(event) { keys.formKey(event, dateInput, input) }
           }
         }
 
-        Text {
+        PlainText {
           width: parent.width
           visible: text !== ""
-          textFormat: Text.PlainText
           text: keys.when.error !== "" ? strings.t(keys.when.error)
             : keys.when.start !== "" ? strings.t("willRemind").arg(root.formatStart(keys.when.start)) : ""
           color: keys.when.error !== "" ? Commons.Color.urgent : Qt.darker(keys.foreground, 1.4)
           wrapMode: Text.WordWrap
-          font.family: Style.font.family
           font.pixelSize: Style.font.bodySmall
         }
 
-        DatePicker {
+        // Built the first time it is opened.
+        Loader {
           id: calendar
           width: parent.width
+          active: false
           visible: keys.calendarOpen
-          foreground: keys.foreground
-          previousTip: strings.t("previousMonth")
-          nextTip: strings.t("nextMonth")
-          onPicked: function(key) {
-            dateInput.text = key
-            keys.closeCalendar(timeInput)
+          sourceComponent: DatePicker {
+            foreground: keys.foreground
+            previousTip: strings.t("previousMonth")
+            nextTip: strings.t("nextMonth")
+            onPicked: function(key) {
+              dateInput.text = key
+              keys.closeCalendar(timeInput)
+            }
+            onCancelled: keys.closeCalendar(dateInput)
           }
-          onCancelled: keys.closeCalendar(dateInput)
         }
 
-        Text {
+        PlainText {
           width: parent.width
           visible: root.errorKey !== "" || (root.tasks.length === 0 && !keys.calendarOpen)
-          textFormat: Text.PlainText
           text: strings.t(root.errorKey || "empty")
           color: root.errorKey !== "" ? Commons.Color.urgent : Qt.darker(keys.foreground, 1.4)
           wrapMode: Text.WordWrap
-          font.family: Style.font.family
-          font.pixelSize: Style.font.body
         }
 
         ListView {
@@ -448,29 +450,29 @@ BarWidget {
             foreground: keys.foreground
             hasCursor: root.cursor === index
 
+            function takeCursor() {
+              if (root.cursor === index) return
+              keys.forceActiveFocus()
+              root.cursor = index
+            }
+
             MouseArea {
               anchors.fill: parent
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               // Only real movement takes the cursor, not rows sliding
               // under a pointer that is standing still.
-              onPositionChanged: {
-                if (root.cursor === row.index) return
-                keys.forceActiveFocus()
-                root.cursor = row.index
-              }
+              onPositionChanged: row.takeCursor()
               onClicked: root.commit(Tasks.toggle(root.tasks, row.modelData.id))
             }
 
-            Text {
+            PlainText {
               id: check
               anchors.left: parent.left
               anchors.leftMargin: Style.space(8)
               anchors.verticalCenter: parent.verticalCenter
-              textFormat: Text.PlainText
               text: row.modelData.done ? "󰄲" : "󰄱"
               color: row.modelData.done ? Qt.darker(keys.foreground, 1.6) : keys.foreground
-              font.family: Style.font.family
               font.pixelSize: Style.font.icon
             }
 
@@ -482,28 +484,23 @@ BarWidget {
               anchors.rightMargin: Style.space(6)
               anchors.verticalCenter: parent.verticalCenter
 
-              Text {
+              PlainText {
                 width: parent.width
-                textFormat: Text.PlainText
                 text: row.modelData.text
                 color: check.color
                 wrapMode: Text.Wrap
                 maximumLineCount: 4
                 elide: Text.ElideRight
-                font.family: Style.font.family
-                font.pixelSize: Style.font.body
                 font.strikeout: row.modelData.done
               }
 
-              Text {
+              PlainText {
                 width: parent.width
                 visible: row.modelData.start !== ""
-                textFormat: Text.PlainText
                 text: visible ? (row.modelData.reminded ? "󰂞 " : "󰂜 ") + root.formatStart(row.modelData.start) : ""
                 color: row.modelData.reminded && !row.modelData.done
                   ? Commons.Color.accent : Qt.darker(keys.foreground, 1.4)
                 elide: Text.ElideRight
-                font.family: Style.font.family
                 font.pixelSize: Style.font.bodySmall
               }
             }
@@ -516,6 +513,8 @@ BarWidget {
               iconText: "󰏫"
               tooltipText: strings.t("edit")
               foreground: keys.foreground
+              // Shown as soon as the pointer is on it, even if it skipped the row.
+              onHovered: function(isHovered) { if (isHovered) row.takeCursor() }
               onClicked: keys.editTask(row.modelData)
             }
 
@@ -529,6 +528,7 @@ BarWidget {
               tooltipText: strings.t("delete")
               foreground: keys.foreground
               hoverColor: Commons.Color.urgent
+              onHovered: function(isHovered) { if (isHovered) row.takeCursor() }
               onClicked: root.commit(Tasks.remove(root.tasks, row.modelData.id))
             }
           }

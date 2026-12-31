@@ -18,7 +18,10 @@ Column {
 
   readonly property date cursorDate: Tasks.keyDate(cursorKey || "2000-01-01")
   readonly property var locale: Qt.locale(Commons.I18n.formatLocale)
-  readonly property var days: Tasks.monthGrid(cursorKey || "2000-01-01", locale.firstDayOfWeek)
+  // Follows the month rather than the cursor, so moving within a month keeps
+  // the 42 cells instead of building them again.
+  readonly property string month: (cursorKey || "2000-01-01").slice(0, 7)
+  readonly property var days: Tasks.monthGrid(month + "-01", locale.firstDayOfWeek)
   readonly property real cellWidth: Math.floor(width / 7)
 
   signal picked(string key)
@@ -56,21 +59,18 @@ Column {
     PanelActionButton {
       id: previous
       anchors.left: parent.left
-      enabled: root.cursorKey.slice(0, 7) > root.today.slice(0, 7)
+      enabled: root.month > root.today.slice(0, 7)
       iconText: Commons.I18n.rightToLeft ? "󰅂" : "󰅁"
       tooltipText: root.previousTip
       foreground: root.foreground
       onClicked: root.moveTo(Tasks.addMonths(root.cursorKey, -1))
     }
 
-    Text {
+    PlainText {
       anchors.centerIn: parent
-      textFormat: Text.PlainText
       text: root.locale.standaloneMonthName(root.cursorDate.getMonth(), Locale.LongFormat)
         + " " + root.cursorDate.toLocaleDateString(root.locale, "yyyy")
       color: root.foreground
-      font.family: Style.font.family
-      font.pixelSize: Style.font.body
       font.bold: true
     }
 
@@ -87,14 +87,12 @@ Column {
   Row {
     Repeater {
       model: 7
-      Text {
+      PlainText {
         required property int index
         width: root.cellWidth
         horizontalAlignment: Text.AlignHCenter
-        textFormat: Text.PlainText
         text: root.locale.dayName((root.locale.firstDayOfWeek + index) % 7, Locale.ShortFormat)
         color: Qt.darker(root.foreground, 1.4)
-        font.family: Style.font.family
         font.pixelSize: Style.font.caption
       }
     }
@@ -110,7 +108,7 @@ Column {
         id: cell
         required property string modelData
         readonly property bool past: modelData < root.today
-        readonly property bool otherMonth: modelData.slice(0, 7) !== root.cursorKey.slice(0, 7)
+        readonly property bool otherMonth: modelData.slice(0, 7) !== root.month
 
         width: root.cellWidth
         height: Style.space(28)
@@ -118,14 +116,11 @@ Column {
         hasCursor: modelData === root.cursorKey || (mouse.containsMouse && !past)
         bordered: modelData === root.today
 
-        Text {
+        PlainText {
           anchors.centerIn: parent
-          textFormat: Text.PlainText
           text: Commons.I18n.formatNumber(Number(cell.modelData.slice(8)))
           color: root.foreground
           opacity: cell.past ? 0.3 : (cell.otherMonth ? 0.55 : 1)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.body
           font.bold: cell.modelData === root.today
         }
 
