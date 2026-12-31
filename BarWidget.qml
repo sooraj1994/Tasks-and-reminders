@@ -166,12 +166,14 @@ BarWidget {
     function toggle(): void { root.toggle() }
   }
 
-  WidgetButton {
+  BarIconButton {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: root.openTasks > 0 && !root.vertical
-      ? "󰄵 " + Commons.I18n.formatNumber(root.openTasks) : "󰄵"
+    iconComponent: Component {
+      TasksIcon { color: button.active ? button.activeColor : button.foreground }
+    }
+    labelText: root.openTasks > 0 && !root.vertical ? Commons.I18n.formatNumber(root.openTasks) : ""
     active: root.errorKey !== ""
     tooltipText: root.errorKey !== "" ? strings.t(root.errorKey)
       : root.openTasks > 0
