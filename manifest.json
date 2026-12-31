@@ -4,6 +4,7 @@
   "name": "Tasks",
   "version": "1.0.0",
   "author": "dragowan",
+  "license": "MIT",
   "description": "A to-do list in the bar",
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "BarWidget.qml" },
