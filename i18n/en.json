@@ -1,0 +1,30 @@
+{
+  "title": "Tasks",
+  "add": "Add a task…",
+  "open": {
+    "one": "%1 task to do",
+    "other": "%1 tasks to do"
+  },
+  "allDone": "Nothing left to do",
+  "empty": "No tasks yet",
+  "delete": "Delete task",
+  "clearDone": "Clear completed",
+  "loadError": "Couldn't read the tasks file. It has been left untouched.",
+  "saveError": "Couldn't save your tasks to disk.",
+  "edit": "Edit task",
+  "editing": "Edit the task…",
+  "date": "Date: today, fri, +3",
+  "time": "Time: 15:00",
+  "willRemind": "Reminder: %1",
+  "badDate": "Use today, tomorrow, fri, +3 or 2027-01-31",
+  "badTime": "Use a time like 15:00 or 3pm",
+  "past": "That time has already passed",
+  "reminderTitle": "Time to start",
+  "reminderMany": {
+    "one": "%1 task is ready to start",
+    "other": "%1 tasks are ready to start"
+  },
+  "calendar": "Pick a date",
+  "previousMonth": "Previous month",
+  "nextMonth": "Next month"
+}

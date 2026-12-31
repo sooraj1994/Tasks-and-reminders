@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "dragowan.tasks",
+  "name": "Tasks",
+  "version": "1.0.0",
+  "author": "dragowan",
+  "description": "A to-do list in the bar",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Tasks",
+    "description": "A to-do list in the bar",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
